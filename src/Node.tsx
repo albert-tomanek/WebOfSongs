@@ -101,7 +101,7 @@ export class WOSNode extends React.Component<WOSNodeProps, WOSNodeState> {
 	}
 }
 
-function parse_id(id: string): { platform: string, id: string } {
+export function parse_id(id: string): { platform: string, id: string } {
 	if (id.startsWith("spotify:track:")) { // Songs from Spotify
 		return { platform: "spotify", id: id.slice("spotify:track:".length) };
 	}

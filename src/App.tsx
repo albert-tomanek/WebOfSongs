@@ -21,7 +21,7 @@ import { AuthButtonSpotify } from './AuthButtonSpotify';
 import { on_spotify_login } from './SpotifyTracks';
 import { WOSGraph, WOSGraphData, WOSGraphNode, WOSGraphLink } from './WOSGraph';
 import { NodePanel, OrderingElt } from './NodePanel';
-import { WOSNode, fetch_track_meta, get_node, get_node_links, get_link, get_link_index_on, set_link_index_on, get_neigbour_id } from './Node';
+import { WOSNode, fetch_track_meta, parse_id, get_node, get_node_links, get_link, get_link_index_on, set_link_index_on, get_neigbour_id } from './Node';
 
 import Plus from './plus.svg';
 import Bomb from './bomb.svg';
@@ -90,31 +90,29 @@ export class App extends React.Component<AppProps, AppState> {
                             }
 
                             <div id="now-playing" style={{padding: "16px"}}>
-                                { this.state.spotify_logged_in &&
-                                    <>
-                                        { this.state.playing_id &&
-                                            <>
-                                                <div style={{paddingBottom: "16px"}}>Now playing:</div>
-                                                <OrderingElt
-                                                    node={{id: this.state.playing_id, x:0,y:0}}
-                                                    index={1}
-                                                    shadow={1}
-                                                    action_hide_unless_hover={false}
-                                                    action_icon_src={Plus}
-                                                    action_callback={() => {this.link_to_current();}}
-                                                    is_focused={false}
-                                                    is_playing={true}
-                                                />
-                                            </>
-                                        }
-                                        { !this.state.playing_id &&
-                                            <i>Play a song in Spotify to add it to the graph.</i>
-                                        }
-                                    </>
-                                }
-                                { !this.state.spotify_logged_in &&
-                                    <i><AuthButtonSpotify on_aquire_token={this.on_spotify_login.bind(this)}/> to see playing songs.</i>
-                                }
+                                <>
+                                    { this.state.playing_id &&
+                                        <>
+                                            <div style={{paddingBottom: "16px"}}>Now playing:</div>
+                                            <OrderingElt
+                                                node={{id: this.state.playing_id, x:0,y:0}}
+                                                index={1}
+                                                shadow={1}
+                                                action_hide_unless_hover={false}
+                                                action_icon_src={Plus}
+                                                action_callback={() => {this.link_to_current();}}
+                                                is_focused={false}
+                                                is_playing={true}
+                                            />
+                                        </>
+                                    }
+                                    { (!this.state.playing_id && this.state.spotify_logged_in) &&
+                                        <i>Play a song in Spotify to add it to the graph.</i>
+                                    }
+                                    { (!this.state.playing_id && !this.state.spotify_logged_in) &&
+                                        <i><AuthButtonSpotify on_aquire_token={this.on_spotify_login.bind(this)}/> to see playing songs.</i>
+                                    }
+                                </>
                             </div>
                         </div>
                     </div>
@@ -162,7 +160,7 @@ export class App extends React.Component<AppProps, AppState> {
         on_spotify_login();     // Lets the queued track requests go ahead
 
         this.sync_currently_playing();
-        setInterval(() => this.sync_currently_playing(), 5000);
+        setInterval(() => this.sync_currently_playing(), 4000);
     }
 
     sync_currently_playing() {
@@ -170,7 +168,7 @@ export class App extends React.Component<AppProps, AppState> {
             // console.log(state.is_playing, this.state.playing_id)
             if (state.is_playing == false)
             {
-                if (this.state.playing_id != null)
+                if (this.state.playing_id != null && parse_id(this.state.playing_id)!.platform === "spotify")
                 {
                     console.log('Stopped playing');
                     this.setState({
@@ -202,19 +200,27 @@ export class App extends React.Component<AppProps, AppState> {
     /* UI callbacks */
 
     on_play_node(id: string) {
+        const { platform, id: native_id } = parse_id(id);
 
-        fetch_track_meta(id)?.then((track) => {
-            App.spotify.play({
-                context_uri: track.album_uri!,
-                offset: {
-                    position: track.track_number! - 1,  // There was an off-by-one error for some reason. Weird since we're getting the infex from anfd feeding it back to the same API.
-                }
-            }).then(() => {
-                console.log('submitted play')
-                this.sync_currently_playing();
-            })
-        });
-
+        if (platform === "spotify") {
+            fetch_track_meta(id)?.then((track) => {
+                App.spotify.play({
+                    context_uri: track.album_uri!,
+                    offset: {
+                        position: track.track_number! - 1,  // There was an off-by-one error for some reason. Weird since we're getting the infex from anfd feeding it back to the same API.
+                    }
+                }).then(() => {
+                    console.log('submitted play')
+                    this.sync_currently_playing();
+                })
+            });
+        }
+        else if (platform === "youtube") {
+            this.setState({
+                playing_id: id
+            });
+            openPopupAndWait("https://youtu.be/" + native_id, "Player");
+        }
     }
 
     link_to_current() {
@@ -514,5 +520,25 @@ function loadSpotifyPlaybackAPI(): Promise<any> {
 
             resolve();
         }
+    });
+}
+
+function openPopupAndWait(url: string, name: string, features = "width=500,height=400"): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const popup = window.open(url, name + new Date(), features);
+
+        if (!popup) {
+            reject(new Error("Popup blocked or failed to open."));
+            return;
+        }
+
+        console.log(popup.closed)
+
+        const timer = window.setInterval(() => {
+            if (popup.closed) {
+                window.clearInterval(timer);
+                resolve();
+            }
+        }, 300);
     });
 }
