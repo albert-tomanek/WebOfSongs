@@ -124,6 +124,7 @@ class App extends React.Component<AppProps, AppState> {
                         playing_id={this.state.playing_id}
                         cb_focus_node={(id: string|null) => {this.setState((state, props) => ({selected_id: id}))}}      // https://medium.com/ableneo/react-setstate-does-not-immediately-update-the-state-84dbd26f67d5
                         cb_play_node={this.on_play_node.bind(this)}
+                        cb_add_node={this.add_node.bind(this)}
                     />
 	            </div>
                 <input
@@ -270,16 +271,20 @@ class App extends React.Component<AppProps, AppState> {
             else
             {
                 /* If there's no selected node to link to then add it to the graph at least */
-                this.setState(old_state => {
-                    return {
-                        data: {
-                            nodes: old_state.data.nodes.concat([{id: old_state.playing_id!, x: 0, y: 0}]),
-                            links: old_state.data.links
-                        }
-                    };
-                });
+                this.add_node({id: this.state.playing_id!, x: 0, y: 0});
             }
         }
+    }
+
+    add_node(new_node: WOSGraphNode) {
+        this.setState(old_state => {
+            return {
+                data: {
+                    nodes: old_state.data.nodes.concat([new_node]),
+                    links: old_state.data.links
+                }
+            };
+        });
     }
 
     on_links_reorder(target_ids: string[])

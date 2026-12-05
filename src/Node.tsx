@@ -39,14 +39,30 @@ export class WOSNode extends React.Component<WOSNodeProps, WOSNodeState> {
 	}
 
 	componentDidMount() {
-		// Resolves once we're logged in to Spotify, which may be a while after this node was first shown
-		get_track(this.props.node.id).then((track) => {
-			this.setState({
-				title: track.name,
-				band: track.artists.join(', '),
-				cover_url: track.cover_url,
-			});
-		}).catch(console.error);
+		const {platform, id} = parse_id(this.props.node.id)!;
+
+		if (platform === "spotify") {
+			// Resolves once we're logged in to Spotify, which may be a while after this node was first shown
+			get_track(this.props.node.id).then((track) => {
+				this.setState({
+					title: track.name,
+					band: track.artists.join(', '),
+					cover_url: track.cover_url,
+				});
+			}).catch(console.error);
+		}
+		else {
+			fetch("http://noembed.com/embed?url=http%3A//www.youtube.com/watch%3Fv%3D" + id)
+			.then(res => res.json())
+			.then(data => {
+				this.setState({
+					title: data.title,
+					band: data.author_name,
+					cover_url: data.thumbnail_url,
+				});
+			})
+			.catch(err => console.error("Error:", err));
+		}
 	}
 
 	render() {
@@ -99,11 +115,24 @@ export class WOSNode extends React.Component<WOSNodeProps, WOSNodeState> {
 	}
 }
 
-function try_get_link_for_node_id(id: string): string|null {	// Sometimes we use the platform-native ID for our D3GraphNode IDs. This function extracts it from the ID if present and uses it to make a link to the source site.
-	if (id.startsWith("spotify:track:")) {	// Songs from Spotify
-		let spot_id = id.slice("spotify:track:".length);
-		return `https://open.spotify.com/track/${spot_id}`;
+function parse_id(id: string): { platform: string, id: string }|null {
+	if (id.startsWith("spotify:track:")) { // Songs from Spotify
+		return { platform: "spotify", id: id.slice("spotify:track:".length) };
 	}
+	else if (id.startsWith("youtube:")) {
+		return { platform: "youtube", id: id.slice("youtube:".length) };
+	}
+
+	return null;
+}
+
+function try_get_link_for_node_id(node_id: string): string|null { // Sometimes we use the platform-native ID for our D3GraphNode IDs. This function extracts it from the ID if present and uses it to make a link to the source site.
+	const {platform, id} = parse_id(node_id)!;
+
+	if (platform === "spotify")
+		return `https://open.spotify.com/track/${id}`;
+	if (platform === "youtube")
+		return `https://youtu.be/${id}`;
 
 	return null;
 }
