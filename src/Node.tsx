@@ -2,7 +2,7 @@ import React from 'react';
 import { GraphData as D3GraphData } from "react-d3-graph";
 
 import App from './App';
-import { get_track } from './SpotifyTracks';
+import { fetch_spotify_track_info_cached } from './SpotifyTracks';
 import { WOSGraphData, WOSGraphNode, WOSGraphLink } from './WOSGraph';
 
 export interface WOSNodeProps {
@@ -20,10 +20,16 @@ export interface WOSNodeProps {
 	is_playing: boolean;
 }
 
-interface WOSNodeState {
+export interface TrackMeta {
 	title: string|null;
     band: string|null;
     cover_url: string|null;
+
+	track_number?: number;
+	album_uri?: string;
+}
+
+interface WOSNodeState extends TrackMeta {
 }
 
 // Consider Design guidelines: https://developer.spotify.com/documentation/general/design-and-branding/
@@ -39,30 +45,10 @@ export class WOSNode extends React.Component<WOSNodeProps, WOSNodeState> {
 	}
 
 	componentDidMount() {
-		const {platform, id} = parse_id(this.props.node.id)!;
-
-		if (platform === "spotify") {
-			// Resolves once we're logged in to Spotify, which may be a while after this node was first shown
-			get_track(this.props.node.id).then((track) => {
-				this.setState({
-					title: track.name,
-					band: track.artists.join(', '),
-					cover_url: track.cover_url,
-				});
-			}).catch(console.error);
-		}
-		else {
-			fetch("http://noembed.com/embed?url=http%3A//www.youtube.com/watch%3Fv%3D" + id)
-			.then(res => res.json())
-			.then(data => {
-				this.setState({
-					title: data.title,
-					band: data.author_name,
-					cover_url: data.thumbnail_url,
-				});
-			})
-			.catch(err => console.error("Error:", err));
-		}
+		// Resolves once we're logged in to Spotify, which may be a while after this node was first shown
+		fetch_track_meta(this.props.node.id)?.then((meta) => {
+			this.setState(meta);
+		});
 	}
 
 	render() {
@@ -115,7 +101,7 @@ export class WOSNode extends React.Component<WOSNodeProps, WOSNodeState> {
 	}
 }
 
-function parse_id(id: string): { platform: string, id: string }|null {
+function parse_id(id: string): { platform: string, id: string } {
 	if (id.startsWith("spotify:track:")) { // Songs from Spotify
 		return { platform: "spotify", id: id.slice("spotify:track:".length) };
 	}
@@ -123,7 +109,7 @@ function parse_id(id: string): { platform: string, id: string }|null {
 		return { platform: "youtube", id: id.slice("youtube:".length) };
 	}
 
-	return null;
+	return { platform: "", id: ""};
 }
 
 function try_get_link_for_node_id(node_id: string): string|null { // Sometimes we use the platform-native ID for our D3GraphNode IDs. This function extracts it from the ID if present and uses it to make a link to the source site.
@@ -188,4 +174,22 @@ export function set_link_index_on(data: WOSGraphData, id_a: string, id_b: string
 	{
 		link.index_src = index_b;
 	}
+}
+
+export function fetch_track_meta(node_id: string): Promise<TrackMeta>|null {
+	const { platform, id } = parse_id(node_id)!;
+
+	if (platform === "spotify")
+		return fetch_spotify_track_info_cached(id);
+	else if (platform === "youtube") {
+		return fetch("http://noembed.com/embed?url=http%3A//www.youtube.com/watch%3Fv%3D" + id)
+		.then(res => res.json())
+		.then(data => ({
+			title: data.title,
+			band: data.author_name,
+			cover_url: data.thumbnail_url,
+		}))
+	}
+	
+	return null;
 }
